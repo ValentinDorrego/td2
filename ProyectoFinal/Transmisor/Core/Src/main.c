@@ -33,7 +33,6 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-/* La configuracion de la estacion (periodo, calibraciones) esta en app.h y sensores.h */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -73,13 +72,10 @@ void StartDefaultTask(void const * argument);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-/* Sensor Hall del anemometro (PB7): se llama en cada subida y bajada */
+// Hall del anemometro
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
-    if (GPIO_Pin == HALL_Pin)
-    {
-        Sensores_HallISR();
-    }
+    if (GPIO_Pin == HALL_Pin) hall_pulsos++;
 }
 
 /* USER CODE END 0 */
@@ -144,7 +140,7 @@ int main(void)
   defaultTaskHandle = osThreadCreate(osThread(defaultTask), NULL);
 
   /* USER CODE BEGIN RTOS_THREADS */
-  App_Init();   // crea las tareas de sensores y de LoRa
+  App_Init();
   /* USER CODE END RTOS_THREADS */
 
   /* Start scheduler */
@@ -472,7 +468,7 @@ static void MX_GPIO_Init(void)
 
   /*Configure GPIO pin : HALL_Pin */
   GPIO_InitStruct.Pin = HALL_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING_FALLING;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(HALL_GPIO_Port, &GPIO_InitStruct);
 

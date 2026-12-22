@@ -1,8 +1,4 @@
-/*
- * lora_rx.c
- *
- *  Tarea que recibe las mediciones por LoRa (ver lora_rx.h).
- */
+// lora_rx.c - tarea de recepcion LoRa
 
 #include "lora_rx.h"
 #include "main.h"
@@ -20,35 +16,30 @@
 
 extern UART_HandleTypeDef huart1;
 
-#define LORA_STACK_WORDS    768                       // 3 KB: snprintf + buffers de linea
-#define LORA_PRIORIDAD      (tskIDLE_PRIORITY + 2)    // mas que la UI: solo corre cuando llegan bytes
+#define LORA_STACK_WORDS    768
+#define LORA_PRIORIDAD      (tskIDLE_PRIORITY + 2)    // mas prioridad que la UI
 
-#define LINEA_MAX           220     // el transmisor manda hasta 200 caracteres
-#define ESPERA_RSSI_MS      100     // el byte de RSSI llega pegado al paquete
-#define ESPERA_LINEA_MS     1000    // si un paquete queda por la mitad, se descarta
-
-/* Estado del armado de lineas (solo lo usa la tarea) */
+#define LINEA_MAX           220
+#define ESPERA_RSSI_MS      100     // el RSSI llega pegado al paquete
+#define ESPERA_LINEA_MS     1000
 
 static char     linea[LINEA_MAX + 1];
 static uint16_t largo          = 0;
-static bool     desborde       = false;   // linea demasiado larga: se tira hasta el '\n'
+static bool     desborde       = false;   // linea muy larga, se tira
 static bool     esperando_rssi = false;
-static bool     rssi_activo    = false;   // el E22 acepto agregar el byte de RSSI
+static bool     rssi_activo    = false;
 
-/* Estadistica */
 static uint32_t recibidos = 0;
 static uint32_t perdidos  = 0;
 static int32_t  ultimo_seq = -1;
 
-/* ========================================================================== */
-/*  Paquete completo                                                           */
-/* ========================================================================== */
+// ------- paquete completo -------
 
 static void contar_perdidos(uint16_t seq)
 {
     if (ultimo_seq >= 0) {
         uint16_t salto = (uint16_t)(seq - (uint16_t)ultimo_seq);
-        if (salto > 1 && salto < 1000) perdidos += salto - 1u;   // mas que eso: se reinicio el transmisor
+        if (salto > 1 && salto < 1000) perdidos += salto - 1u;   // si no, se reinicio el transmisor
     }
     ultimo_seq = seq;
     recibidos++;
@@ -82,10 +73,10 @@ static void mostrar_en_display(const paquete_t *p)
     UI_ActualizarDatos(&d);
 }
 
-/* rssi_dbm = 0 significa "sin dato" */
+// 0 = sin dato
 static void procesar_linea(int rssi_dbm)
 {
-    /* Si quedo algun byte suelto adelante (ruido, un RSSI atrasado), se saltea */
+    // saltear basura al principio
     const char *inicio = strstr(linea, "EST,");
     paquete_t p;
 
@@ -97,7 +88,7 @@ static void procesar_linea(int rssi_dbm)
     contar_perdidos(p.seq);
     mostrar_en_display(&p);
 
-    /* A la PC va la misma linea, mas lo que agrega el receptor */
+    // a la PC va la linea + AQ y RSSI
     char salida[LINEA_MAX + 32];
     int n = snprintf(salida, sizeof(salida), "%s", inicio);
     if (p.campos & PAQ_GB) {
@@ -112,9 +103,7 @@ static void procesar_linea(int rssi_dbm)
         (unsigned long)recibidos, (unsigned long)perdidos, pc ? "si" : "no");
 }
 
-/* ========================================================================== */
-/*  Armado de lineas, byte a byte                                              */
-/* ========================================================================== */
+// ------- armado de lineas -------
 
 static void terminar_linea(int rssi_dbm)
 {
@@ -127,7 +116,7 @@ static void terminar_linea(int rssi_dbm)
 static void procesar_byte(uint8_t c)
 {
     if (esperando_rssi) {
-        /* El E22 agrega este byte despues del paquete: dBm = -(256 - c). 0 = sin dato */
+        // dBm = -(256 - c)
         terminar_linea(c != 0 ? -(256 - (int)c) : 0);
         return;
     }
@@ -137,7 +126,7 @@ static void procesar_byte(uint8_t c)
             desborde = false;
             largo = 0;
         } else if (rssi_activo) {
-            esperando_rssi = true;      // el proximo byte es el RSSI
+            esperando_rssi = true;
         } else {
             terminar_linea(0);
         }
@@ -147,20 +136,17 @@ static void procesar_byte(uint8_t c)
     }
 }
 
-/* No llegaron mas bytes por un rato */
 static void procesar_silencio(void)
 {
     if (esperando_rssi) {
-        terminar_linea(0);              // el paquete esta bien, solo falto el RSSI
+        terminar_linea(0);
     } else {
         largo = 0;                      // paquete cortado
         desborde = false;
     }
 }
 
-/* ========================================================================== */
-/*  Tarea                                                                      */
-/* ========================================================================== */
+// ------- tarea -------
 
 static void configurar_modulo(void)
 {
@@ -169,9 +155,9 @@ static void configurar_modulo(void)
     e22_init(&huart1);
     for (int intento = 0; intento < 3; intento++) {
         if (e22_read_config(&cfg)) {
-            e22_print_config(&cfg);     // canal, NetID y air rate deben ser iguales en el transmisor
-            cfg.reg3 |= 0x80;           // agrega un byte de RSSI al final de cada paquete
-            rssi_activo = e22_write_config(&cfg, false);   // false = temporal, no graba en flash
+            e22_print_config(&cfg);
+            cfg.reg3 |= 0x80;           // byte de RSSI al final de cada paquete
+            rssi_activo = e22_write_config(&cfg, false);   // temporal, no graba en flash
             Log("E22: RSSI por paquete %s\r\n", rssi_activo ? "activado" : "NO disponible");
             return;
         }
@@ -193,7 +179,6 @@ static void tarea_lora_rx(void *arg)
     Log("Esperando paquetes...\r\n");
 
     while(1) {
-        /* Duerme hasta que la interrupcion de USART1 avise que llego un byte */
         TickType_t espera = portMAX_DELAY;
         if (esperando_rssi)             espera = pdMS_TO_TICKS(ESPERA_RSSI_MS);
         else if (largo > 0 || desborde) espera = pdMS_TO_TICKS(ESPERA_LINEA_MS);
@@ -212,6 +197,6 @@ void LoraRx_Init(void)
 {
     Log_Init();
     if (xTaskCreate(tarea_lora_rx, "LoRaRX", LORA_STACK_WORDS, NULL, LORA_PRIORIDAD, NULL) != pdPASS) {
-        Error_Handler();                // no alcanzo el heap de FreeRTOS
+        Error_Handler();
     }
 }

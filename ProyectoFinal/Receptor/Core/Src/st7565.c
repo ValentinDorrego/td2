@@ -1,29 +1,18 @@
-/*
- * st7565.c
- *
- *  Driver para display grafico 128x64 ST7565 (Winstar) por SPI.
- *  Ver st7565.h para la descripcion de uso.
- *
- *  Created on: Sep 25, 2026
- *      Author: valen
- */
+// st7565.c - display 128x64 por SPI
+// Created on: Sep 25, 2026
+// Author: valen
 
 #include "st7565.h"
-#include "st7565_font.h"   // solo se incluye aca: la fuente existe una sola vez en flash
+#include "st7565_font.h"
 #include <string.h>
 #include <stdlib.h>
 
-/* ========================================================================== */
-/*  Buffer en RAM                                                              */
-/* ========================================================================== */
+// ------- buffer -------
 
-/* Organizacion: igual que la RAM del ST7565.
- * buffer[x + pagina*128], cada byte = 8 pixeles verticales, bit0 = el de arriba. */
+// igual que la RAM del display: x + pagina*128, bit0 arriba
 static uint8_t st7565_buffer[ST7565_BUFFER_SIZE];
 
-/* ========================================================================== */
-/*  Bajo nivel (SPI y pines)                                                   */
-/* ========================================================================== */
+// ------- bajo nivel -------
 
 static inline void cs_low(void)   { HAL_GPIO_WritePin(CS_GPIO_Port, CS_Pin, GPIO_PIN_RESET); }
 static inline void cs_high(void)  { HAL_GPIO_WritePin(CS_GPIO_Port, CS_Pin, GPIO_PIN_SET);   }
@@ -38,7 +27,6 @@ static void write_cmd(uint8_t cmd)
     cs_high();
 }
 
-/* Envia un bloque de datos con una sola transaccion SPI (mucho mas rapido que byte a byte) */
 static void write_data(const uint8_t *data, uint16_t len)
 {
     dc_data();
@@ -68,26 +56,24 @@ static void hw_reset(void)
     HAL_Delay(5);
 }
 
-/* ========================================================================== */
-/*  Control del display                                                        */
-/* ========================================================================== */
+// ------- control -------
 
 void ST7565_Init(void)
 {
     hw_reset();
 
-    /* Secuencia probada en este modulo (basada en Adafruit/mberntsen) */
-    write_cmd(CMD_BIAS_7);                 // Bias 1/7
-    write_cmd(CMD_ADC_REVERSE);            // probar CMD_ADC_NORMAL si se ve espejado horizontal
-    write_cmd(CMD_COM_NORMAL);             // probar CMD_COM_REVERSE si se ve al reves vertical
+    // secuencia basada en Adafruit/mberntsen
+    write_cmd(CMD_BIAS_7);
+    write_cmd(CMD_ADC_REVERSE);            // CMD_ADC_NORMAL si se ve espejado
+    write_cmd(CMD_COM_NORMAL);             // CMD_COM_REVERSE si se ve al reves
     write_cmd(CMD_SET_START_LINE | 0x00);
 
-    /* Encendido de la fuente interna por etapas (el charge pump necesita estabilizar) */
-    write_cmd(CMD_POWER_CTRL | 0x04);      // booster
+    // la fuente se prende por etapas
+    write_cmd(CMD_POWER_CTRL | 0x04);
     HAL_Delay(50);
-    write_cmd(CMD_POWER_CTRL | 0x06);      // + regulador
+    write_cmd(CMD_POWER_CTRL | 0x06);
     HAL_Delay(50);
-    write_cmd(CMD_POWER_CTRL | 0x07);      // + seguidor
+    write_cmd(CMD_POWER_CTRL | 0x07);
     HAL_Delay(10);
 
     write_cmd(CMD_RESISTOR_RATIO | 0x06);
@@ -120,7 +106,7 @@ void ST7565_SetContrast(uint8_t value)
 void ST7565_Sleep(uint8_t dormir)
 {
     if (dormir) {
-        /* Secuencia de "power save" del ST7565: display OFF + all points ON */
+        // power save: display off + all points on
         write_cmd(CMD_DISPLAY_OFF);
         write_cmd(CMD_ALLPTS_ON);
     } else {
@@ -129,18 +115,14 @@ void ST7565_Sleep(uint8_t dormir)
     }
 }
 
-/* ========================================================================== */
-/*  Buffer                                                                     */
-/* ========================================================================== */
+// ------- buffer -------
 
 void ST7565_Clear(void)
 {
     memset(st7565_buffer, 0x00, ST7565_BUFFER_SIZE);
 }
 
-/* ========================================================================== */
-/*  Primitivas graficas                                                        */
-/* ========================================================================== */
+// ------- primitivas -------
 
 void ST7565_SetPixel(int16_t x, int16_t y, uint8_t color)
 {
@@ -163,7 +145,7 @@ void ST7565_DrawVLine(int16_t x, int16_t y, int16_t h, uint8_t color)
     for (int16_t i = 0; i < h; i++) ST7565_SetPixel(x, y + i, color);
 }
 
-/* Bresenham */
+// Bresenham
 void ST7565_DrawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t color)
 {
     int16_t dx = (int16_t)abs(x1 - x0), sx = (x0 < x1) ? 1 : -1;
@@ -193,7 +175,6 @@ void ST7565_FillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint8_t color)
     for (int16_t j = 0; j < h; j++) ST7565_DrawHLine(x, y + j, w, color);
 }
 
-/* Circulo por punto medio */
 void ST7565_DrawCircle(int16_t x0, int16_t y0, int16_t r, uint8_t color)
 {
     int16_t x = r, y = 0, err = 1 - r;
@@ -224,8 +205,7 @@ void ST7565_FillCircle(int16_t x0, int16_t y0, int16_t r, uint8_t color)
                 ST7565_SetPixel(x0 + x, y0 + y, color);
 }
 
-/* Bitmap en formato pagina-columna (igual al buffer): h multiplo de 8.
- * Funciona en cualquier y (no hace falta que sea multiplo de 8). */
+// bitmap por paginas, h multiplo de 8
 void ST7565_DrawBitmap(int16_t x, int16_t y, const uint8_t *bitmap, uint8_t w, uint8_t h)
 {
     uint8_t pages = (h + 7) / 8;
@@ -241,9 +221,7 @@ void ST7565_DrawBitmap(int16_t x, int16_t y, const uint8_t *bitmap, uint8_t w, u
     }
 }
 
-/* ========================================================================== */
-/*  Texto                                                                      */
-/* ========================================================================== */
+// ------- texto -------
 
 static const uint8_t *glyph(char c)
 {
@@ -284,7 +262,7 @@ void ST7565_DrawStringScaled(int16_t x, int16_t y, const char *str, uint8_t scal
 {
     if (scale == 0) scale = 1;
     while (*str) {
-        if (x >= ST7565_WIDTH) break;          // no hay mas lugar en la linea
+        if (x >= ST7565_WIDTH) break;
         ST7565_DrawCharScaled(x, y, *str, scale, color);
         x += ST7565_CHAR_W * scale;
         str++;
@@ -296,7 +274,6 @@ int16_t ST7565_StringWidth(const char *str, uint8_t scale)
     if (scale == 0) scale = 1;
     int16_t n = (int16_t)strlen(str);
     if (n == 0) return 0;
-    /* el ultimo caracter no lleva la columna de separacion */
     return (int16_t)(n * ST7565_CHAR_W * scale - scale);
 }
 

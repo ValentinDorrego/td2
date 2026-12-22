@@ -77,7 +77,7 @@ void StartDefaultTask(void const * argument);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-/* Encoder (TIM3): cada flanco avisa a la interfaz, que lee el contador */
+// encoder
 void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
 {
     if (htim->Instance == TIM3)
@@ -86,7 +86,7 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
     }
 }
 
-/* Botones: PULS = encender/apagar, SW (encoder) = volver al resumen */
+// PULS = on/off, SW = volver al resumen
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
     UI_BotonISR(GPIO_Pin);
@@ -152,10 +152,10 @@ int main(void)
   defaultTaskHandle = osThreadCreate(osThread(defaultTask), NULL);
 
   /* USER CODE BEGIN RTOS_THREADS */
-  UI_Init();         // crea la tarea de la interfaz (display + encoder + botones)
-  EnlacePC_Init();   // envio de las mediciones a la PC por USB
+  UI_Init();
+  EnlacePC_Init();
 #if !ENLACE_MODO_PRUEBA
-  LoraRx_Init();     // crea la tarea que recibe por LoRa y reparte a la UI y a la PC
+  LoraRx_Init();
 #endif
   HAL_GPIO_WritePin(LUZ_DISPLAY_GPIO_Port, LUZ_DISPLAY_Pin, GPIO_PIN_RESET);
   /* USER CODE END RTOS_THREADS */

@@ -1,8 +1,4 @@
-/*
- * paquete.c
- *
- *  Interpreta los paquetes del Transmisor (ver paquete.h).
- */
+// paquete.c
 
 #include "paquete.h"
 
@@ -10,8 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Guarda el valor en el campo que corresponde a la clave (2 letras).
- * Las claves desconocidas se ignoran, asi se pueden agregar sensores despues. */
+// las claves que no conoce las ignora
 static void guardar(paquete_t *p, const char *clave, long v)
 {
     const struct { char clave[3]; uint32_t bit; long *destino; } tabla[] = {
@@ -42,7 +37,6 @@ bool Paquete_Parsear(const char *linea, paquete_t *p)
     p->seq = (uint16_t)strtoul(c, &fin, 10);
     c = fin;
 
-    /* Resto: ",XX=numero" repetido hasta el final */
     while (*c != '\0') {
         if (*c != ',') return false;
         c++;
@@ -51,8 +45,8 @@ bool Paquete_Parsear(const char *linea, paquete_t *p)
         if (igual == NULL) return false;
 
         long v = strtol(igual + 1, &fin, 10);
-        if (fin == igual + 1) return false;                 // no habia numero
-        if (*fin != ',' && *fin != '\0') return false;      // basura despues del numero
+        if (fin == igual + 1) return false;
+        if (*fin != ',' && *fin != '\0') return false;
 
         if (igual - c == 2) guardar(p, c, v);
         c = fin;
@@ -80,7 +74,7 @@ bool Paquete_Humedad(const paquete_t *p, long *hum_x10)
 
 uint16_t Paquete_EstimarAqi(long gas_ohm)
 {
-    /* A menor resistencia, peor aire. Se une con rectas entre estos puntos */
+    // interpolacion lineal, menos resistencia = peor aire
     static const struct { long ohm; long aqi; } t[] = {
         { 200000, 0 }, { 50000, 50 }, { 20000, 100 }, { 10000, 200 }, { 5000, 300 }, { 0, 500 }
     };

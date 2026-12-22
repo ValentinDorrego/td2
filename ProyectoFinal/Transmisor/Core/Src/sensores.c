@@ -1,13 +1,6 @@
-/*
- * sensores.c
- *
- *  Lectura de los sensores de la estacion (ver sensores.h).
- *  Basado en prueba_sensores (LPS22HB, SHT31, BME680, PT1000, Hall)
- *  y en el proyecto As5048a (encoder magnetico por SPI3 a 16 bits, modo 1).
- *
- *  Created on: Dec 18, 2026
- *      Author: valen
- */
+// sensores.c
+// Created on: Dec 18, 2026
+// Author: valen
 
 #include "sensores.h"
 #include "main.h"
@@ -23,7 +16,7 @@ extern I2C_HandleTypeDef hi2c1;
 extern ADC_HandleTypeDef hadc1;
 extern SPI_HandleTypeDef hspi3;
 
-/* Direcciones de 7 bits corridas 1 bit, como las pide la HAL */
+// direcciones corridas 1 bit para la HAL
 #define LPS22HB_ADDR  (0x5C << 1)
 #define SHT31_ADDR    (0x44 << 1)
 #define BME680_ADDR   (0x76 << 1)
@@ -31,9 +24,7 @@ extern SPI_HandleTypeDef hspi3;
 
 #define DELAY_MS(ms)  vTaskDelay(pdMS_TO_TICKS(ms))
 
-/* ========================================================================== */
-/*  Utilidades                                                                 */
-/* ========================================================================== */
+// ------- utilidades -------
 
 static HAL_StatusTypeDef leer_reg(uint16_t addr, uint8_t reg, uint8_t *d, uint16_t n)
 {
@@ -45,9 +36,7 @@ static HAL_StatusTypeDef escribir_reg(uint16_t addr, uint8_t reg, uint8_t val)
     return HAL_I2C_Mem_Write(&hi2c1, addr, reg, I2C_MEMADD_SIZE_8BIT, &val, 1, I2C_TIMEOUT);
 }
 
-/* Libera el bus I2C si quedo colgado (un sensor sosteniendo SDA en bajo):
- * se mandan 9 pulsos de reloj a mano, una condicion de STOP y se reinicia
- * el periferico. */
+// si un sensor deja SDA en bajo: 9 clocks a mano, STOP y reinit
 static void i2c_recuperar(void)
 {
     GPIO_InitTypeDef g = {0};
@@ -55,7 +44,7 @@ static void i2c_recuperar(void)
     HAL_I2C_DeInit(&hi2c1);
 
     HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8 | GPIO_PIN_9, GPIO_PIN_SET);
-    g.Pin   = GPIO_PIN_8 | GPIO_PIN_9;            // PB8 = SCL, PB9 = SDA
+    g.Pin   = GPIO_PIN_8 | GPIO_PIN_9;
     g.Mode  = GPIO_MODE_OUTPUT_OD;
     g.Pull  = GPIO_NOPULL;
     g.Speed = GPIO_SPEED_FREQ_LOW;
@@ -68,16 +57,15 @@ static void i2c_recuperar(void)
         HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, GPIO_PIN_SET);
         DELAY_MS(1);
     }
-    /* STOP: SDA sube mientras SCL esta en alto */
+    // STOP
     HAL_GPIO_WritePin(GPIOB, GPIO_PIN_9, GPIO_PIN_RESET);
     DELAY_MS(1);
     HAL_GPIO_WritePin(GPIOB, GPIO_PIN_9, GPIO_PIN_SET);
     DELAY_MS(1);
 
-    HAL_I2C_Init(&hi2c1);                         // vuelve a poner PB8/PB9 como I2C
+    HAL_I2C_Init(&hi2c1);
 }
 
-/* float -> entero x10 con redondeo */
 static int32_t x10(float v)
 {
     return (int32_t)(v * 10.0f + (v >= 0.0f ? 0.5f : -0.5f));
@@ -96,9 +84,7 @@ static void escanear_i2c(void)
     Log("Encontrados: %u (se esperan 0x44, 0x5C, 0x76)\r\n", n);
 }
 
-/* ========================================================================== */
-/*  LPS22HB - presion y temperatura                                            */
-/* ========================================================================== */
+// ------- LPS22HB -------
 
 static bool lps_ok = false;
 
@@ -109,8 +95,8 @@ static bool lps22hb_init(void)
         Log("LPS22HB: ERROR (WHO_AM_I = 0x%02X, esperado 0xB1)\r\n", id);
         return false;
     }
-    escribir_reg(LPS22HB_ADDR, 0x10, 0x12);   // 1 Hz, BDU
-    escribir_reg(LPS22HB_ADDR, 0x12, 0x04);   // DRDY en el pin INT_DRDY
+    escribir_reg(LPS22HB_ADDR, 0x10, 0x12);
+    escribir_reg(LPS22HB_ADDR, 0x12, 0x04);
     Log("LPS22HB: OK\r\n");
     return true;
 }
@@ -122,8 +108,7 @@ static bool lps22hb_leer(mediciones_t *m)
     if (!lps_ok) lps_ok = lps22hb_init();
     if (!lps_ok) return false;
 
-    /* STATUS (0x27): bit 0 = presion nueva, bit 1 = temperatura nueva.
-     * Recien configurado todavia no midio nada. */
+    // esperar a que haya presion y temperatura nuevas
     uint8_t st = 0;
     if (leer_reg(LPS22HB_ADDR, 0x27, &st, 1) != HAL_OK) {
         lps_ok = false;
@@ -131,7 +116,6 @@ static bool lps22hb_leer(mediciones_t *m)
     }
     if ((st & 0x03) != 0x03) return false;
 
-    /* 0x28..0x2C: presion (3 bytes) y temperatura (2 bytes) */
     if (leer_reg(LPS22HB_ADDR, 0x28, d, 5) != HAL_OK) {
         lps_ok = false;
         return false;
@@ -144,9 +128,7 @@ static bool lps22hb_leer(mediciones_t *m)
     return true;
 }
 
-/* ========================================================================== */
-/*  SHT31 - temperatura y humedad                                              */
-/* ========================================================================== */
+// ------- SHT31 -------
 
 static uint8_t sht31_crc(const uint8_t *d)
 {
@@ -161,7 +143,7 @@ static uint8_t sht31_crc(const uint8_t *d)
 
 static bool sht31_leer(mediciones_t *m)
 {
-    uint8_t cmd[2] = {0x24, 0x00};   // medicion unica, alta repetibilidad
+    uint8_t cmd[2] = {0x24, 0x00};
     uint8_t d[6];
 
     if (HAL_I2C_Master_Transmit(&hi2c1, SHT31_ADDR, cmd, 2, I2C_TIMEOUT) != HAL_OK) return false;
@@ -177,9 +159,7 @@ static bool sht31_leer(mediciones_t *m)
     return true;
 }
 
-/* ========================================================================== */
-/*  BME680 - temperatura, humedad, presion y gas                               */
-/* ========================================================================== */
+// ------- BME680 -------
 
 typedef struct {
     uint16_t t1;  int16_t t2;  int8_t t3;
@@ -195,7 +175,7 @@ typedef struct {
 
 static bme_calib_t bc;
 static bool  bme_ok = false;
-static float bme_temp_amb = 25.0f;   // ultima temperatura, para calcular el calentador
+static float bme_temp_amb = 25.0f;
 
 static const float k1_range[16] = {0, 0, 0, 0, 0, -1, 0, -0.8f, 0, 0, -0.2f, -0.5f, 0, -1, 0, 0};
 static const float k2_range[16] = {0, 0, 0, 0.1f, 0.7f, 0, -0.8f, -0.1f, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -204,7 +184,7 @@ static bool bme680_init(void)
 {
     uint8_t id = 0, c[41], c3[5];
 
-    escribir_reg(BME680_ADDR, 0xE0, 0xB6);   // soft reset
+    escribir_reg(BME680_ADDR, 0xE0, 0xB6);
     DELAY_MS(10);
 
     if (leer_reg(BME680_ADDR, 0xD0, &id, 1) != HAL_OK || id != 0x61) {
@@ -212,7 +192,7 @@ static bool bme680_init(void)
         return false;
     }
 
-    /* coeficientes de calibracion: 25 bytes desde 0x89 y 16 desde 0xE1 */
+    // coeficientes de calibracion
     if (leer_reg(BME680_ADDR, 0x89, &c[0], 25) != HAL_OK ||
         leer_reg(BME680_ADDR, 0xE1, &c[25], 16) != HAL_OK ||
         leer_reg(BME680_ADDR, 0x00, c3, 5) != HAL_OK) {
@@ -273,19 +253,16 @@ static bool bme680_leer(mediciones_t *m)
     if (!bme_ok) bme_ok = bme680_init();
     if (!bme_ok) return false;
 
-    /* humedad x2, gas ON, calentador 300 C por 100 ms */
     escribir_reg(BME680_ADDR, 0x72, 0x02);
     escribir_reg(BME680_ADDR, 0x71, 0x10);
     escribir_reg(BME680_ADDR, 0x5A, bme680_res_heat(300, bme_temp_amb));
     escribir_reg(BME680_ADDR, 0x64, 0x59);
-    /* temperatura x2, presion x4, modo forzado (dispara la medicion) */
     if (escribir_reg(BME680_ADDR, 0x74, 0x4D) != HAL_OK) {
         bme_ok = false;
         return false;
     }
     DELAY_MS(250);
 
-    /* 0x1D..0x2B: estado, presion, temperatura, humedad y gas */
     if (leer_reg(BME680_ADDR, 0x1D, d, 15) != HAL_OK || !(d[0] & 0x80)) return false;
 
     uint32_t press_adc = (uint32_t)d[2] << 12 | (uint32_t)d[3] << 4 | d[4] >> 4;
@@ -296,14 +273,12 @@ static bool bme680_leer(mediciones_t *m)
     uint8_t  gas_valid = d[14] & 0x20;
     uint8_t  heat_stab = d[14] & 0x10;
 
-    /* temperatura */
     float v1 = (temp_adc / 16384.0f - bc.t1 / 1024.0f) * bc.t2;
     float x  = temp_adc / 131072.0f - bc.t1 / 8192.0f;
     float v2 = x * x * (bc.t3 * 16.0f);
     float t_fine = v1 + v2;
     float temp = t_fine / 5120.0f;
 
-    /* presion */
     v1 = (t_fine / 2.0f) - 64000.0f;
     v2 = v1 * v1 * (bc.p6 / 131072.0f);
     v2 = v2 + v1 * bc.p5 * 2.0f;
@@ -321,7 +296,6 @@ static bool bme680_leer(mediciones_t *m)
         pres = 0.0f;
     }
 
-    /* humedad */
     float hv1 = hum_adc - ((bc.h1 * 16.0f) + ((bc.h3 / 2.0f) * temp));
     float hv2 = hv1 * ((bc.h2 / 262144.0f) *
                 (1.0f + ((bc.h4 / 16384.0f) * temp) + ((bc.h5 / 1048576.0f) * temp * temp)));
@@ -331,7 +305,6 @@ static bool bme680_leer(mediciones_t *m)
     if (hum > 100.0f) hum = 100.0f;
     if (hum < 0.0f)   hum = 0.0f;
 
-    /* resistencia de gas */
     float g1 = 1340.0f + (5.0f * bc.range_sw_err);
     float g2 = g1 * (1.0f + k1_range[gas_range] / 100.0f);
     float g3 = 1.0f + (k2_range[gas_range] / 100.0f);
@@ -348,9 +321,7 @@ static bool bme680_leer(mediciones_t *m)
     return true;
 }
 
-/* ========================================================================== */
-/*  PT1000 - temperatura por ADC                                               */
-/* ========================================================================== */
+// ------- PT1000 -------
 
 static bool pt1000_leer(mediciones_t *m)
 {
@@ -362,11 +333,11 @@ static bool pt1000_leer(mediciones_t *m)
         suma += HAL_ADC_GetValue(&hadc1);
     }
     float raw = suma / 16.0f;
-    if (raw < 20.0f || raw > 4075.0f) return false;   // corto o circuito abierto
+    if (raw < 20.0f || raw > 4075.0f) return false;
 
     float r = PT1000_R_REF * raw / (4095.0f - raw);
 
-    /* Callendar-Van Dusen (IEC 60751), rango T >= 0 C */
+    // Callendar-Van Dusen, T >= 0
     const float A = 3.9083e-3f, B = -5.775e-7f;
     float t = (-A + sqrtf(A * A - 4.0f * B * (1.0f - r / 1000.0f))) / (2.0f * B);
 
@@ -374,11 +345,9 @@ static bool pt1000_leer(mediciones_t *m)
     return true;
 }
 
-/* ========================================================================== */
-/*  AS5048A - veleta (SPI3 16 bits, modo 1, CS en PA15)                        */
-/* ========================================================================== */
+// ------- veleta AS5048A -------
 
-#define AS_CMD_ANGULO      0xFFFF   // leer 0x3FFF con bit de lectura y paridad
+#define AS_CMD_ANGULO      0xFFFF
 
 static uint16_t as_transfer(uint16_t cmd)
 {
@@ -391,21 +360,20 @@ static uint16_t as_transfer(uint16_t cmd)
 
 static void as5048a_init(void)
 {
-    __HAL_SPI_ENABLE(&hspi3);   // SCK queda fijo en bajo ANTES de bajar CS
+    __HAL_SPI_ENABLE(&hspi3);   // SCK en bajo antes de bajar CS
     HAL_GPIO_WritePin(AS5048_CS_GPIO_Port, AS5048_CS_Pin, GPIO_PIN_SET);
     DELAY_MS(10);
-    as_transfer(AS_CMD_ANGULO);   // trama descartable
+    as_transfer(AS_CMD_ANGULO);
 }
 
-/* Lee el angulo en grados, sin verificar la trama */
 static float as5048a_angulo(void)
 {
-    as_transfer(AS_CMD_ANGULO);                 // pide el angulo
-    uint16_t r = as_transfer(AS_CMD_ANGULO);    // la respuesta llega en la trama siguiente
+    as_transfer(AS_CMD_ANGULO);
+    uint16_t r = as_transfer(AS_CMD_ANGULO);    // llega en la trama siguiente
     return (float)(r & 0x3FFF) * 360.0f / 16384.0f;
 }
 
-/* Promedio vectorial (sirve aunque las muestras crucen 0/360) */
+// promedio vectorial, por el salto 0/360
 static void veleta_leer(mediciones_t *m)
 {
     float s = 0.0f, c = 0.0f;
@@ -425,78 +393,22 @@ static void veleta_leer(mediciones_t *m)
     m->viento_dir = (d >= 360u) ? 0u : d;
 }
 
-/* ========================================================================== */
-/*  Anemometro - sensor Hall KY-024 en PB7 (EXTI)                              */
-/* ========================================================================== */
+// ------- anemometro -------
 
-static volatile uint32_t hall_pulsos  = 0;     // pulsos buenos
-static volatile uint32_t hall_flancos = 0;     // todos los cambios de nivel, con ruido incluido
-static volatile bool     hall_ruido   = false;  // se apago la interrupcion por exceso de flancos
-static TickType_t        anemo_t_inicio = 0;
+volatile uint32_t hall_pulsos = 0;          // lo incrementa la EXTI
+static TickType_t anemo_t_inicio = 0;
 
-/* Se llama en cada flanco de PB7 (subida y bajada).
- *
- * En cada flanco se mide cuanto duro el nivel que acaba de terminar. Si duro
- * menos de ANEMO_NIVEL_MIN_US fue ruido y se ignora. Un pulso es el paso de un
- * nivel alto real a un nivel bajo real. */
-void Sensores_HallISR(void)
-{
-    static uint32_t      ciclos_ant = 0, ms_ant = 0, ms_pulso = 0;
-    static GPIO_PinState nivel      = GPIO_PIN_SET;    // nivel visto en el flanco anterior
-    static GPIO_PinState nivel_real = GPIO_PIN_SET;    // ultimo nivel confirmado
-
-    uint32_t ciclos = DWT->CYCCNT;
-    uint32_t ms     = HAL_GetTick();
-    GPIO_PinState nuevo = HAL_GPIO_ReadPin(HALL_GPIO_Port, HALL_Pin);
-
-    if (++hall_flancos >= ANEMO_FLANCOS_MAX) {
-        /* Tormenta de flancos: atenderla le roba la CPU al resto (y rompe las
-         * lecturas I2C). Se apaga hasta la proxima lectura. */
-        HAL_NVIC_DisableIRQ(HALL_EXTI_IRQn);
-        hall_ruido = true;
-        return;
-    }
-    if (nuevo == nivel) return;        // pico tan corto que el pin ya volvio a su nivel
-    GPIO_PinState terminado = nivel;
-    nivel = nuevo;
-
-    /* El contador de ciclos da la vuelta cada ~24 s: para tiempos largos se usan los ms */
-    bool estable = (ms - ms_ant) > (ANEMO_NIVEL_MIN_US / 1000u + 1u) ||
-                   (ciclos - ciclos_ant) >= (SystemCoreClock / 1000000u) * ANEMO_NIVEL_MIN_US;
-    ciclos_ant = ciclos;
-    ms_ant     = ms;
-
-    if (!estable || terminado == nivel_real) return;
-    nivel_real = terminado;
-
-    if (nivel_real == GPIO_PIN_RESET && (ms - ms_pulso) >= ANEMO_ANTIRREBOTE_MS) {
-        ms_pulso = ms;
-        hall_pulsos++;
-    }
-}
-
-/* Velocidad promedio desde la lectura anterior */
 static bool anemo_leer(mediciones_t *m)
 {
-    taskENTER_CRITICAL();          // enmascara la EXTI (prioridad 5)
-    uint32_t pulsos  = hall_pulsos;
-    uint32_t flancos = hall_flancos;
-    bool     ruido   = hall_ruido;
-    hall_pulsos  = 0;
-    hall_flancos = 0;
-    hall_ruido   = false;
+    taskENTER_CRITICAL();
+    uint32_t pulsos = hall_pulsos;
+    hall_pulsos = 0;
     taskEXIT_CRITICAL();
-
-    if (ruido) {                   // se vuelve a escuchar PB7 para la proxima ventana
-        __HAL_GPIO_EXTI_CLEAR_IT(HALL_Pin);
-        HAL_NVIC_EnableIRQ(HALL_EXTI_IRQn);
-    }
-    m->anemo_flancos = (flancos > 0xFFFFu) ? 0xFFFFu : (uint16_t)flancos;
 
     TickType_t ahora = xTaskGetTickCount();
     float dt_s = (float)(ahora - anemo_t_inicio) / (float)configTICK_RATE_HZ;
     anemo_t_inicio = ahora;
-    if (dt_s <= 0.0f || ruido) return false;     // sin dato: no se manda la velocidad
+    if (dt_s <= 0.0f) return false;
 
     float hz  = ((float)pulsos / (float)ANEMO_PULSOS_POR_VUELTA) / dt_s;
     float kmh = hz * ANEMO_KMH_POR_HZ;
@@ -506,13 +418,11 @@ static bool anemo_leer(mediciones_t *m)
     return true;
 }
 
-/* ========================================================================== */
-/*  API                                                                        */
-/* ========================================================================== */
+// ------- API -------
 
 void Sensores_Init(void)
 {
-    /* nRESET del SHT31 es activo en bajo: dejarlo en alto */
+    // nRESET del SHT31 en alto
     HAL_GPIO_WritePin(Rst_Sht31_GPIO_Port, Rst_Sht31_Pin, GPIO_PIN_SET);
     DELAY_MS(10);
 
@@ -522,13 +432,8 @@ void Sensores_Init(void)
     bme_ok = bme680_init();
     as5048a_init();
 
-    /* Contador de ciclos de la CPU: lo usa el filtro del Hall para medir microsegundos */
-    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-
     anemo_t_inicio = xTaskGetTickCount();
-    hall_pulsos  = 0;
-    hall_flancos = 0;
+    hall_pulsos = 0;
 }
 
 void Sensores_Leer(mediciones_t *m)
@@ -543,7 +448,7 @@ void Sensores_Leer(mediciones_t *m)
         Log("I2C: no responde ningun sensor (error HAL 0x%02lX), se reinicia el bus\r\n",
             (unsigned long)HAL_I2C_GetError(&hi2c1));
         i2c_recuperar();
-        lps_ok = false;            // se vuelven a configurar en la proxima lectura
+        lps_ok = false;
         bme_ok = false;
     }
 
@@ -580,8 +485,8 @@ void Sensores_Imprimir(const mediciones_t *m)
 
     if (m->validos & MED_ANEMO) {
         LogValor("Viento vel", m->viento_vel_x10 / 10.0f, "km/h");
-        Log("  Pulsos Hall: %u (flancos en PB7: %u)\r\n", m->anemo_pulsos, m->anemo_flancos);
+        Log("  Pulsos Hall: %u\r\n", m->anemo_pulsos);
     } else {
-        Log("  Anemometro: RUIDO en PB7 (%u flancos), velocidad sin dato\r\n", m->anemo_flancos);
+        Log("  Anemometro: sin dato\r\n");
     }
 }

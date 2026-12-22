@@ -1,23 +1,6 @@
-/*
- * ui.c
- *
- *  Interfaz de usuario de la estacion receptora (ver ui.h).
- *
- *  Pantallas (se recorren girando el encoder):
- *      0 Resumen       - todos los valores
- *      1 Temperatura   - valor grande + minima / maxima
- *      2 Humedad       - valor grande + barra
- *      3 Viento        - brujula + velocidad + direccion
- *      4 Calidad aire  - indice AQI + categoria + barra
- *
- *  Layout comun:
- *      y 0..8   encabezado invertido: titulo | senal LoRa | USB
- *      y 11..57 contenido
- *      y 60..62 puntos indicando la pantalla actual
- *
- *  Created on: Dec 18, 2026
- *      Author: valen
- */
+// ui.c - pantallas del receptor
+// Created on: Dec 18, 2026
+// Author: valen
 
 #include "ui.h"
 #include "st7565.h"
@@ -34,11 +17,9 @@
 
 extern TIM_HandleTypeDef htim3;
 
-/* ====ig====================================================================== */
-/*  Confuracion interna                                                      */
-/* ========================================================================== */
+// ------- config -------
 
-#define UI_STACK_WORDS      512                     // 2 KB (snprintf usa bastante stack)
+#define UI_STACK_WORDS      512
 #define UI_PRIORIDAD        (tskIDLE_PRIORITY + 1)
 
 #define EV_ENCODER          (1u << 0)
@@ -58,50 +39,40 @@ typedef enum {
     PANT_CANTIDAD
 } ui_pantalla_t;
 
-/* ========================================================================== */
-/*  Estado                                                                     */
-/* ========================================================================== */
+// ------- estado -------
 
-
-static TaskHandle_t      ui_task   = NULL;   // handle de la tarea UI (para notificarla)
+static TaskHandle_t      ui_task   = NULL;
 static SemaphoreHandle_t mtx_datos = NULL;
 
-/* Datos protegidos por mtx_datos */
 static estacion_datos_t  datos;
 static bool              datos_validos = false;
 static TickType_t        t_ultimo_dato = 0;
-static bool              hay_min_max = false;    // ya llego alguna temperatura
+static bool              hay_min_max = false;
 static int16_t           temp_min_x10, temp_max_x10;
 
-/* Estado de la interfaz (solo lo toca la tarea UI, salvo 'encendida' que se lee afuera) */
 static ui_pantalla_t     pantalla  = PANT_RESUMEN;
-static volatile bool     encendida = true;	//Para que se pueda l
+static volatile bool     encendida = true;
 static int16_t           enc_ultimo_detent = 0;
 
-/* Antirrebote (lo usan las ISR) */
+// antirrebote
 static TickType_t        t_ult_puls = 0;
 static TickType_t        t_ult_sw   = 0;
 
-/* Copia local de los datos para dibujar */
 typedef struct {
     estacion_datos_t d;
     bool     validos;
-    bool     fresco;       // llego algo hace menos de UI_TIMEOUT_DATOS_MS
+    bool     fresco;       // hay datos recientes
     int16_t  tmin, tmax;
-    bool     parpadeo;     // alterna cada UI_REFRESCO_MS
+    bool     parpadeo;
 } ui_snapshot_t;
 
-/* true si ya llego alguna medicion y trajo ese dato (UI_HAY_xx) */
 static bool hay(const ui_snapshot_t *s, uint8_t dato)
 {
     return s->validos && (s->d.validos & dato);
 }
 
-/* ========================================================================== */
-/*  Utilidades de formato                                                      */
-/* ========================================================================== */
+// ------- formato -------
 
-/* Valor x10 -> "23.5" / "-1.5" */
 static void fmt_x10(char *buf, size_t n, int32_t v)
 {
     const char *signo = "";
@@ -119,7 +90,7 @@ static const char *cardinal(uint16_t grados)
     return pts[idx % 16u];
 }
 
-/* Categorias del indice AQI (EPA) */
+// categorias AQI
 static const char *aire_categoria(uint16_t aqi)
 {
     if (aqi <= 50)  return "Buena";
@@ -130,11 +101,8 @@ static const char *aire_categoria(uint16_t aqi)
     return "Peligrosa";
 }
 
-/* ========================================================================== */
-/*  Elementos graficos reutilizables                                           */
-/* ========================================================================== */
+// ------- graficos -------
 
-/* Barra horizontal de 0 a max */
 static void barra(int16_t x, int16_t y, int16_t w, int16_t h, uint32_t valor, uint32_t max)
 {
     if (valor > max) valor = max;
@@ -143,7 +111,6 @@ static void barra(int16_t x, int16_t y, int16_t w, int16_t h, uint32_t valor, ui
     if (lleno > 0) ST7565_FillRect(x + 2, y + 2, lleno, h - 4, 1);
 }
 
-/* Numero grande (escala 3) + unidad, centrado. La unidad queda alineada abajo. */
 static void valor_grande(int16_t y, const char *num, const char *unidad, uint8_t esc_unidad)
 {
     int16_t w_num = ST7565_StringWidth(num, 3);
@@ -164,7 +131,7 @@ static void encabezado(const char *titulo, const ui_snapshot_t *s)
     ST7565_FillRect(0, 0, ST7565_WIDTH, 9, 1);
     ST7565_DrawString(2, 1, titulo, 0);
 
-    /* Indicador de senal: 3 barras si hay datos recientes, 'x' parpadeando si no */
+    // 3 barras, o una x si no hay datos
     if (s->fresco) {
         for (int16_t i = 0; i < 3; i++) {
             int16_t alto = (i + 1) * 2;
@@ -174,7 +141,6 @@ static void encabezado(const char *titulo, const ui_snapshot_t *s)
         ST7565_DrawChar(99, 1, 'x', 0);
     }
 
-    /* "USB" si la PC tiene el puerto abierto */
     if (EnlacePC_Conectado()) ST7565_DrawString(108, 1, "USB", 0);
 }
 
@@ -191,7 +157,6 @@ static void puntos_pantalla(void)
     }
 }
 
-/* Fila "Etiqueta   valor" de la pantalla resumen */
 static void fila(uint8_t n, const char *etiqueta, const char *valor)
 {
     int16_t y = Y_CONTENIDO + n * ST7565_CHAR_H;
@@ -199,9 +164,7 @@ static void fila(uint8_t n, const char *etiqueta, const char *valor)
     ST7565_DrawString(50, y, valor, 1);
 }
 
-/* ========================================================================== */
-/*  Pantallas                                                                  */
-/* ========================================================================== */
+// ------- pantallas -------
 
 static void pant_resumen(const ui_snapshot_t *s)
 {
@@ -285,15 +248,15 @@ static void pant_viento(const ui_snapshot_t *s)
 
     encabezado("VIENTO", s);
 
-    /* Brujula */
+    // brujula
     ST7565_DrawCircle(cx, cy, r, 1);
-    ST7565_DrawChar(cx - 2, cy - r - 7, 'N', 1);          // N arriba del circulo
-    ST7565_DrawHLine(cx + r - 3, cy, 3, 1);                // marca E
-    ST7565_DrawHLine(cx - r + 1, cy, 3, 1);                // marca O
-    ST7565_DrawVLine(cx, cy + r - 3, 3, 1);                // marca S
+    ST7565_DrawChar(cx - 2, cy - r - 7, 'N', 1);
+    ST7565_DrawHLine(cx + r - 3, cy, 3, 1);
+    ST7565_DrawHLine(cx - r + 1, cy, 3, 1);
+    ST7565_DrawVLine(cx, cy + r - 3, 3, 1);
     ST7565_FillCircle(cx, cy, 2, 1);
 
-    /* Velocidad */
+    // velocidad
     strcpy(num, "--");
     if (hay(s, UI_HAY_VIENTO_VEL)) fmt_x10(num, sizeof(num), s->d.viento_vel_x10);
     ST7565_DrawStringScaled(52, 14, num, 2, 1);
@@ -304,7 +267,7 @@ static void pant_viento(const ui_snapshot_t *s)
         return;
     }
 
-    /* Aguja: apunta hacia la direccion (0 = arriba/Norte, sentido horario) */
+    // aguja, 0 = norte
     float rad = (float)s->d.viento_dir * 3.14159265f / 180.0f;
     int16_t px = (int16_t)lroundf(cx + (r - 4) * sinf(rad));
     int16_t py = (int16_t)lroundf(cy - (r - 4) * cosf(rad));
@@ -313,7 +276,7 @@ static void pant_viento(const ui_snapshot_t *s)
     ST7565_DrawLine(qx, qy, px, py, 1);
     ST7565_FillCircle(px, py, 1, 1);
 
-    /* Direccion */
+    // direccion
     const char *card = cardinal(s->d.viento_dir);
     ST7565_DrawStringScaled(52, 42, card, 2, 1);
     snprintf(v, sizeof(v), "%d" ST7565_DEG, s->d.viento_dir);
@@ -347,9 +310,7 @@ static void pantalla_inicio(void)
     ST7565_Display();
 }
 
-/* ========================================================================== */
-/*  Dibujo general                                                             */
-/* ========================================================================== */
+// ------- dibujo -------
 
 static void tomar_snapshot(ui_snapshot_t *s)
 {
@@ -384,11 +345,9 @@ static void dibujar(void)
     ST7565_Display();
 }
 
-/* ========================================================================== */
-/*  Entradas                                                                   */
-/* ========================================================================== */
+// ------- entradas -------
 
-/* Posicion del encoder en "clicks" (redondeo hacia abajo, tambien con negativos) */
+// clicks del encoder
 static int16_t leer_detent(void)
 {
     int16_t cnt = (int16_t)__HAL_TIM_GET_COUNTER(&htim3);
@@ -418,7 +377,7 @@ static void aplicar_encendido(bool on)
     HAL_GPIO_WritePin(LED_PULS_GPIO_Port, LED_PULS_Pin, on ? GPIO_PIN_SET : GPIO_PIN_RESET);
 	//HAL_GPIO_WritePin(LUZ_DISPLAY_GPIO_Port, LUZ_DISPLAY_Pin, on ? GPIO_PIN_SET : GPIO_PIN_RESET);
     ST7565_Sleep(on ? 0 : 1);
-    if (on) enc_ultimo_detent = leer_detent();   // ignorar lo que se giro estando apagado
+    if (on) enc_ultimo_detent = leer_detent();
 }
 
 static void notificar_desde_isr(uint32_t bits)
@@ -454,9 +413,7 @@ bool UI_EstaEncendida(void)
     return encendida;
 }
 
-/* ========================================================================== */
-/*  Datos                                                                      */
-/* ========================================================================== */
+// ------- datos -------
 
 void UI_ActualizarDatos(const estacion_datos_t *d)
 {
@@ -465,7 +422,6 @@ void UI_ActualizarDatos(const estacion_datos_t *d)
     xSemaphoreTake(mtx_datos, portMAX_DELAY);
     datos = *d;
     if ((d->validos & UI_HAY_TEMPERATURA) == 0) {
-        /* sin temperatura en esta medicion: minima y maxima quedan como estaban */
     } else if (!hay_min_max) {
         temp_min_x10 = temp_max_x10 = d->temperatura_x10;
         hay_min_max = true;
@@ -480,7 +436,7 @@ void UI_ActualizarDatos(const estacion_datos_t *d)
     if (ui_task != NULL) xTaskNotify(ui_task, EV_DATOS, eSetBits);
 }
 
-//  Tarea
+// ------- tarea -------
 
 static void ui_tarea(void *arg)
 {
@@ -506,8 +462,7 @@ static void ui_tarea(void *arg)
 
         if (!encendida){
 
-
-        	continue;   // apagada: no se dibuja ni se atiende el encoder
+        	continue;
         }
 
         if (ev & EV_ENCODER) procesar_encoder();

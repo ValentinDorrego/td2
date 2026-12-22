@@ -1,11 +1,6 @@
-/*
- * app.c
- *
- *  Tareas del transmisor (ver app.h para el formato del paquete).
- *
- *  Created on: Dec 18, 2026
- *      Author: valen
- */
+// app.c
+// Created on: Dec 18, 2026
+// Author: valen
 
 #include "app.h"
 #include "main.h"
@@ -22,21 +17,18 @@
 
 extern UART_HandleTypeDef huart1;
 
-#define STACK_SENSORES   768     // palabras (3 KB): float + vsnprintf
-#define STACK_LORA       640     // palabras (2.5 KB)
+#define STACK_SENSORES   768     // en palabras
+#define STACK_LORA       640
 #define PRIO_SENSORES    (tskIDLE_PRIORITY + 1)
 #define PRIO_LORA        (tskIDLE_PRIORITY + 2)
 
-#define PAQUETE_MAX      200     // el E22 manda hasta 240 bytes por sub-paquete
+#define PAQUETE_MAX      200     // el E22 manda hasta 240
 
-static QueueHandle_t q_mediciones = NULL;    // 1 lugar, siempre la ultima medicion
+static QueueHandle_t q_mediciones = NULL;
 static TaskHandle_t  h_sensores   = NULL;
 
-/* ========================================================================== */
-/*  Paquete                                                                    */
-/* ========================================================================== */
+// ------- paquete -------
 
-/* Agrega ",clave=valor" al paquete */
 static int agregar(char *buf, int pos, int max, const char *clave, long valor)
 {
     if (pos >= max) return pos;
@@ -71,17 +63,14 @@ static int armar_paquete(char *buf, int max, uint16_t seq, const mediciones_t *m
     return p;
 }
 
-/* ========================================================================== */
-/*  Tareas                                                                     */
-/* ========================================================================== */
+// ------- tareas -------
 
 static void tarea_sensores(void *arg)
 {
     (void)arg;
     mediciones_t m;
 
-    /* Espera a que la tarea LoRa termine de configurar el E22
-     * (asi los mensajes de inicio no se mezclan en la terminal) */
+    // esperar a que se configure el E22
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5000));
 
     Sensores_Init();
@@ -94,8 +83,7 @@ static void tarea_sensores(void *arg)
         Sensores_Imprimir(&m);
         xQueueOverwrite(q_mediciones, &m);
 
-        /* Espera lo que falta para completar el periodo
-         * (vTaskDelayUntil no esta habilitado en este FreeRTOSConfig) */
+        // vTaskDelayUntil no esta habilitado
         TickType_t usado = xTaskGetTickCount() - t0;
         vTaskDelay((usado < periodo) ? (periodo - usado) : 1);
     }
@@ -123,7 +111,7 @@ static void tarea_lora(void *arg)
         Log("Revisar: TX/RX cruzados, M0/M1, AUX, alimentacion, GND comun.\r\n");
     }
 
-    xTaskNotifyGive(h_sensores);   // ya puede arrancar la tarea de sensores
+    xTaskNotifyGive(h_sensores);
 
     while(1) {
         xQueueReceive(q_mediciones, &m, portMAX_DELAY);

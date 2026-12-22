@@ -1,9 +1,6 @@
-/*
- * log.c
- *
- *  Created on: Dec 18, 2026
- *      Author: valen
- */
+// log.c
+// Created on: Dec 18, 2026
+// Author: valen
 
 #include "log.h"
 #include "main.h"
@@ -17,7 +14,7 @@ extern UART_HandleTypeDef huart2;
 
 static SemaphoreHandle_t mtx_log = NULL;
 
-/* printf() (lo usa e22.c) sale por USART2 */
+// para el printf de e22.c
 int __io_putchar(int ch)
 {
     HAL_UART_Transmit(&huart2, (uint8_t *)&ch, 1, HAL_MAX_DELAY);

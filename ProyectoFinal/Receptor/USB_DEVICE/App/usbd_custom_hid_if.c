@@ -81,13 +81,9 @@
 __ALIGN_BEGIN static uint8_t CUSTOM_HID_ReportDesc_FS[USBD_CUSTOM_HID_REPORT_DESC_SIZE] __ALIGN_END =
 {
   /* USER CODE BEGIN 0 */
-  /*
-   * Dispositivo "vendor defined": Windows no lo toma como teclado ni mouse,
-   * solo lo expone para que lo lea una aplicacion (ReceptorGUI).
-   * Un report de entrada (micro -> PC) y uno de salida (PC -> micro),
-   * de 64 bytes cada uno, sin Report ID.
-   * Total: 26 bytes aca + el 0xC0 de abajo = 27 = USBD_CUSTOM_HID_REPORT_DESC_SIZE
-   */
+  // Vendor defined, asi Windows no lo toma como teclado o mouse.
+  // Un report de entrada y uno de salida de 64 bytes.
+  // 26 bytes + el 0xC0 = USBD_CUSTOM_HID_REPORT_DESC_SIZE
   0x06, 0x00, 0xFF,   /* Usage Page (Vendor Defined 0xFF00)  */
   0x09, 0x01,         /* Usage (0x01)                        */
   0xA1, 0x01,         /* Collection (Application)            */
@@ -184,8 +180,7 @@ static int8_t CUSTOM_HID_DeInit_FS(void)
 static int8_t CUSTOM_HID_OutEvent_FS(uint8_t event_idx, uint8_t state)
 {
   /* USER CODE BEGIN 6 */
-  /* La PC no le manda nada al receptor por ahora: se ignora el report
-   * y se deja el endpoint listo para el proximo. */
+  // por ahora no se usa, solo se rearma el endpoint
   UNUSED(event_idx);
   UNUSED(state);
 

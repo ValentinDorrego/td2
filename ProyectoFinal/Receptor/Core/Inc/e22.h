@@ -9,22 +9,22 @@
 #include "task.h"
 
 typedef enum {
-    E22_MODE_NORMAL = 0,   // M1=0 M0=0  transmisión
-    E22_MODE_WOR    = 1,   // M1=0 M0=1
-    E22_MODE_CONFIG = 2,   // M1=1 M0=0  configuración (UART a 9600 8N1)
-    E22_MODE_SLEEP  = 3    // M1=1 M0=1
+    E22_MODE_NORMAL = 0,   // transmision
+    E22_MODE_WOR    = 1,
+    E22_MODE_CONFIG = 2,   // config, uart a 9600
+    E22_MODE_SLEEP  = 3
 } e22_mode_t;
 
 typedef struct {
-    uint8_t addh;     // 00h
-    uint8_t addl;     // 01h
-    uint8_t netid;    // 02h
-    uint8_t reg0;     // 03h  baud UART | paridad | air data rate
-    uint8_t reg1;     // 04h  sub-paquete | RSSI ruido | potencia
-    uint8_t chan;     // 05h  canal  (f = 410.125 MHz + chan * 1 MHz)
-    uint8_t reg3;     // 06h  RSSI byte | fijo | relay | LBT | WOR
-    uint8_t crypt_h;  // 07h  (solo escritura, se lee 0)
-    uint8_t crypt_l;  // 08h  (solo escritura, se lee 0)
+    uint8_t addh;
+    uint8_t addl;
+    uint8_t netid;
+    uint8_t reg0;     // baud, paridad, air rate
+    uint8_t reg1;     // sub-paquete, potencia
+    uint8_t chan;     // canal, f = 410.125 + chan MHz
+    uint8_t reg3;     // rssi, fijo, relay, LBT, WOR
+    uint8_t crypt_h;  // solo escritura
+    uint8_t crypt_l;
 } e22_config_t;
 
 void     e22_init(UART_HandleTypeDef *huart);
@@ -39,7 +39,7 @@ void     e22_stop_rx(void);
 uint16_t e22_available(void);
 int      e22_read_byte(void);
 
-/* Tarea a la que la interrupcion avisa (task notification) por cada byte recibido */
+// tarea a avisar por cada byte que llega
 void     e22_avisar_a(TaskHandle_t tarea);
 
 #endif

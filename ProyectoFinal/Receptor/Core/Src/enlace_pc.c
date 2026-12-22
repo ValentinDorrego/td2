@@ -1,11 +1,6 @@
-/*
- * enlace_pc.c
- *
- *  Envio de mediciones a la PC por USB HID (ver enlace_pc.h).
- *
- *  Created on: Dec 19, 2026
- *      Author: valen
- */
+// enlace_pc.c
+// Created on: Dec 19, 2026
+// Author: valen
 
 #include "enlace_pc.h"
 #include "ui.h"
@@ -20,35 +15,32 @@
 #include <stdio.h>
 #include <string.h>
 
-#define ENLACE_STACK_WORDS   512                       // 2 KB: snprintf
+#define ENLACE_STACK_WORDS   512
 #define ENLACE_PRIORIDAD     (tskIDLE_PRIORITY + 1)
 #define LINEA_MAX            256
-#define TX_TIMEOUT_MS        50                        // espera maxima por cada report
+#define TX_TIMEOUT_MS        50
 
-/* Cada report HID mide 64 bytes: byte 0 = cantidad de bytes utiles (1..63),
- * bytes 1..63 = un pedazo de la linea. La PC junta los pedazos y corta en '\n'. */
-#define REPORT_TAM           CUSTOM_HID_EPIN_SIZE      // 64
-#define REPORT_DATOS         (REPORT_TAM - 1)          // 63
+// byte 0 = largo, el resto es un pedazo de la linea
+#define REPORT_TAM           CUSTOM_HID_EPIN_SIZE
+#define REPORT_DATOS         (REPORT_TAM - 1)
 
-extern USBD_HandleTypeDef hUsbDeviceFS;                // usb_device.c
+extern USBD_HandleTypeDef hUsbDeviceFS;
 
 static SemaphoreHandle_t mtx_tx = NULL;
-static uint8_t           report[REPORT_TAM];           // lo usa el USB hasta terminar de mandar
+static uint8_t           report[REPORT_TAM];
 
-//  Envio
+// ------- envio -------
 bool EnlacePC_Conectado(void)
 {
     return hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED;
 }
 
-/* true si el endpoint IN termino de mandar el report anterior */
 static bool hid_tx_libre(void)
 {
     USBD_CUSTOM_HID_HandleTypeDef *hhid = (USBD_CUSTOM_HID_HandleTypeDef *)hUsbDeviceFS.pClassData;
     return (hhid != NULL) && (hhid->state == CUSTOM_HID_IDLE);
 }
 
-/* Espera a que se libere el endpoint (con timeout) y manda un report */
 static bool hid_mandar_report(const uint8_t *datos, uint8_t n)
 {
     TickType_t t0 = xTaskGetTickCount();
@@ -58,7 +50,7 @@ static bool hid_mandar_report(const uint8_t *datos, uint8_t n)
         vTaskDelay(1);
     }
 
-    /* 'report' sigue en uso por el USB hasta que termine: recien ahora se puede pisar */
+    // el USB sigue usando report hasta que termina
     memset(report, 0, sizeof(report));
     report[0] = n;
     memcpy(&report[1], datos, n);
@@ -74,7 +66,7 @@ bool EnlacePC_EnviarLinea(const char *linea)
     memcpy(l, linea, n);
     if (n == 0 || l[n - 1] != '\n') l[n++] = '\n';
 
-    xSemaphoreTake(mtx_tx, portMAX_DELAY);   // una linea entera sin mezclarse con otra
+    xSemaphoreTake(mtx_tx, portMAX_DELAY);
 
     bool ok = true;
     for (size_t pos = 0; pos < n && ok; pos += REPORT_DATOS) {
@@ -87,12 +79,9 @@ bool EnlacePC_EnviarLinea(const char *linea)
     return ok;
 }
 
-/*  Valores de prueba
- *
- */
+// ------- datos de prueba -------
 #if ENLACE_MODO_PRUEBA
 
-/* Agrega ",clave=valor" */
 static int agregar(char *buf, int pos, const char *clave, long valor)
 {
     if (pos >= LINEA_MAX) return pos;
@@ -100,22 +89,21 @@ static int agregar(char *buf, int pos, const char *clave, long valor)
     return (n > 0) ? pos + n : pos;
 }
 
-/* Mismas curvas que usaba la demo del display, mas los sensores que el
- * display no muestra (el resto se arma con pequenas diferencias entre sensores) */
+// curvas inventadas
 static void generar_y_enviar(uint32_t k)
 {
     float t = (float)k * 0.15f;
 
-    int32_t temp  = (int32_t)(215.0f + 60.0f * sinf(t));            // C x10
-    int32_t hum   = (int32_t)(600.0f + 250.0f * sinf(t * 0.7f));    // % x10
-    int32_t vel   = (int32_t)(120.0f + 80.0f * sinf(t * 1.3f));     // km/h x10
-    int32_t dir   = (int32_t)((k * 15u) % 360u);                    // grados
-    int32_t aqi   = (int32_t)(90.0f + 80.0f * sinf(t * 0.5f));      // AQI
-    int32_t pres  = (int32_t)(10132.0f + 40.0f * sinf(t * 0.2f));   // hPa x10
-    int32_t gas   = 160000 - aqi * 1000;                            // ohm: aire peor = menor R
-    int32_t rssi  = -60 - (int32_t)(k % 15u);                       // dBm
+    int32_t temp  = (int32_t)(215.0f + 60.0f * sinf(t));
+    int32_t hum   = (int32_t)(600.0f + 250.0f * sinf(t * 0.7f));
+    int32_t vel   = (int32_t)(120.0f + 80.0f * sinf(t * 1.3f));
+    int32_t dir   = (int32_t)((k * 15u) % 360u);
+    int32_t aqi   = (int32_t)(90.0f + 80.0f * sinf(t * 0.5f));
+    int32_t pres  = (int32_t)(10132.0f + 40.0f * sinf(t * 0.2f));
+    int32_t gas   = 160000 - aqi * 1000;
+    int32_t rssi  = -60 - (int32_t)(k % 15u);
 
-    /* Display */
+    // display
     estacion_datos_t d;
     d.temperatura_x10 = (int16_t)temp;
     d.humedad         = (uint8_t)(hum / 10);
@@ -125,7 +113,7 @@ static void generar_y_enviar(uint32_t k)
     d.validos         = UI_HAY_TODO;
     UI_ActualizarDatos(&d);
 
-    /* PC */
+    // PC
     char l[LINEA_MAX];
     int p = snprintf(l, sizeof(l), "EST,%lu", (unsigned long)(k & 0xFFFFu));
     p = agregar(l, p, "TP", temp);
@@ -156,7 +144,7 @@ static void enlace_tarea(void *arg)
     }
 }
 
-#endif // ENLACE_MODO_PRUEBA
+#endif
 
 void EnlacePC_Init(void)
 {

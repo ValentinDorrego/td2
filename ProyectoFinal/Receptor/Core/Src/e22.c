@@ -1,16 +1,12 @@
-/*
- * E22.c
- *
- *  Created on: Dec 18, 2026
- *      Author: valen
- */
-
+// E22.c
+// Created on: Dec 18, 2026
+// Author: valen
 
 #include "e22.h"
 #include <stdio.h>
 #include <string.h>
 
-#define E22_RX_BUF_SIZE 512     // entran dos paquetes completos
+#define E22_RX_BUF_SIZE 512
 
 static UART_HandleTypeDef *e22_uart;
 static e22_mode_t current_mode = E22_MODE_NORMAL;
@@ -19,18 +15,18 @@ static volatile uint8_t  rx_buf[E22_RX_BUF_SIZE];
 static volatile uint16_t rx_head = 0, rx_tail = 0;
 static uint8_t           rx_byte;
 static volatile bool     rx_running = false;
-static TaskHandle_t      tarea_rx = NULL;    // a quien avisar cuando llega un byte
+static TaskHandle_t      tarea_rx = NULL;
 
-/* ---------------- AUX / modos ---------------- */
+// ------- AUX / modos -------
 
 bool e22_wait_aux(uint32_t timeout_ms)
 {
     uint32_t t0 = HAL_GetTick();
     while (HAL_GPIO_ReadPin(E22_AUX_GPIO_Port, E22_AUX_Pin) == GPIO_PIN_RESET) {
         if (HAL_GetTick() - t0 > timeout_ms) return false;
-        vTaskDelay(1);   // mientras espera deja correr a las otras tareas
+        vTaskDelay(1);
     }
-    vTaskDelay(pdMS_TO_TICKS(3));   // el datasheet pide ~2 ms después de que AUX sube
+    vTaskDelay(pdMS_TO_TICKS(3));   // el datasheet pide ~2 ms
     return true;
 }
 
@@ -47,14 +43,14 @@ bool e22_set_mode(e22_mode_t mode)
 void e22_init(UART_HandleTypeDef *huart)
 {
     e22_uart = huart;
-    // Al encender, AUX queda en bajo mientras el módulo se inicializa
+    // AUX queda en bajo mientras arranca
     if (!e22_wait_aux(2000)) {
         printf("WARN: AUX no subio al iniciar (revisar conexion/alimentacion)\r\n");
     }
     e22_set_mode(E22_MODE_NORMAL);
 }
 
-/* ---------------- Recepción por interrupción ---------------- */
+// ------- recepcion -------
 
 void e22_avisar_a(TaskHandle_t tarea)
 {
@@ -92,7 +88,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
     if (huart == e22_uart) {
         uint16_t next = (rx_head + 1) % E22_RX_BUF_SIZE;
-        if (next != rx_tail) {          // si se llena, descarta
+        if (next != rx_tail) {
             rx_buf[rx_head] = rx_byte;
             rx_head = next;
         }
@@ -114,11 +110,11 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
     }
 }
 
-/* ---------------- Configuración ---------------- */
+// ------- config -------
 
 bool e22_read_config(e22_config_t *cfg)
 {
-    uint8_t cmd[3] = { 0xC1, 0x00, 0x09 };   // leer 9 registros desde 00h
+    uint8_t cmd[3] = { 0xC1, 0x00, 0x09 };
     uint8_t resp[12] = { 0 };
     bool was_rx = rx_running;
     e22_mode_t prev = current_mode;
@@ -153,7 +149,7 @@ bool e22_write_config(const e22_config_t *cfg, bool save)
     bool was_rx = rx_running;
     e22_mode_t prev = current_mode;
 
-    cmd[0] = save ? 0xC0 : 0xC2;   // C0 = guarda en flash, C2 = temporal
+    cmd[0] = save ? 0xC0 : 0xC2;   // C0 guarda en flash, C2 no
     cmd[1] = 0x00;
     cmd[2] = 0x09;
     memcpy(&cmd[3], cfg, 9);
@@ -199,10 +195,10 @@ void e22_print_config(const e22_config_t *c)
     printf("---------------------------\r\n");
 }
 
-/* ---------------- Transmisión ---------------- */
+// ------- transmision -------
 
 bool e22_send(const uint8_t *data, uint16_t len)
 {
-    if (!e22_wait_aux(1000)) return false;   // módulo ocupado
+    if (!e22_wait_aux(1000)) return false;
     return HAL_UART_Transmit(e22_uart, (uint8_t *)data, len, 1000) == HAL_OK;
 }
