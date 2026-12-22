@@ -9,7 +9,6 @@
 
 #include "FreeRTOS.h"
 #include "task.h"
-#include "semphr.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -26,7 +25,6 @@
 
 extern USBD_HandleTypeDef hUsbDeviceFS;
 
-static SemaphoreHandle_t mtx_tx = NULL;
 static uint8_t           report[REPORT_TAM];
 
 // ------- envio -------
@@ -59,14 +57,12 @@ static bool hid_mandar_report(const uint8_t *datos, uint8_t n)
 
 bool EnlacePC_EnviarLinea(const char *linea)
 {
-    if (mtx_tx == NULL || linea == NULL || !EnlacePC_Conectado()) return false;
+    if (linea == NULL || !EnlacePC_Conectado()) return false;
 
     char l[LINEA_MAX + 2];
     size_t n = strnlen(linea, LINEA_MAX);
     memcpy(l, linea, n);
     if (n == 0 || l[n - 1] != '\n') l[n++] = '\n';
-
-    xSemaphoreTake(mtx_tx, portMAX_DELAY);
 
     bool ok = true;
     for (size_t pos = 0; pos < n && ok; pos += REPORT_DATOS) {
@@ -74,8 +70,6 @@ bool EnlacePC_EnviarLinea(const char *linea)
         if (trozo > REPORT_DATOS) trozo = REPORT_DATOS;
         ok = hid_mandar_report((const uint8_t *)&l[pos], (uint8_t)trozo);
     }
-
-    xSemaphoreGive(mtx_tx);
     return ok;
 }
 
@@ -147,7 +141,6 @@ static void enlace_tarea(void *arg)
 
 void EnlacePC_Init(void)
 {
-    mtx_tx = xSemaphoreCreateMutex();
 #if ENLACE_MODO_PRUEBA
     xTaskCreate(enlace_tarea, "EnlacePC", ENLACE_STACK_WORDS, NULL, ENLACE_PRIORIDAD, NULL);
 #endif
