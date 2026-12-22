@@ -471,7 +471,7 @@ void UI_ActualizarDatos(const estacion_datos_t *d)
         hay_min_max = true;
     } else {
         if (d->temperatura_x10 < temp_min_x10) temp_min_x10 = d->temperatura_x10;
-        if (d->temperatura_x10 > temp_max_x10) temp_max_x10 = d->temper	atura_x10;
+        if (d->temperatura_x10 > temp_max_x10) temp_max_x10 = d->temperatura_x10;
     }
     datos_validos = true;
     t_ultimo_dato = xTaskGetTickCount();
