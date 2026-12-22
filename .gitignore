@@ -49,3 +49,10 @@ Desktop.ini
 # OS (Mac)
 # =========================
 .DS_Store
+
+# =========================
+# CubeMX / CubeIDE extras
+# =========================
+.mxproject
+*.su
+*.cyclo

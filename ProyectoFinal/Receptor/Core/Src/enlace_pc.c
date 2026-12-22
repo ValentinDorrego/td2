@@ -137,7 +137,7 @@ static void generar_y_enviar(uint32_t k)
 static void enlace_tarea(void *arg)
 {
     uint32_t k = 0;
-    for (;;) {
+    while(1) {
         generar_y_enviar(k++);
         vTaskDelay(pdMS_TO_TICKS(ENLACE_PERIODO_PRUEBA_MS));
     }
