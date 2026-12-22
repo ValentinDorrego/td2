@@ -440,8 +440,6 @@ void UI_ActualizarDatos(const estacion_datos_t *d)
 
 static void ui_tarea(void *arg)
 {
-    (void)arg;
-
     ST7565_Init();
     HAL_TIM_Encoder_Start_IT(&htim3, TIM_CHANNEL_ALL);
     aplicar_encendido(true);

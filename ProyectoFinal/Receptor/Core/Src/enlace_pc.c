@@ -136,7 +136,6 @@ static void generar_y_enviar(uint32_t k)
 
 static void enlace_tarea(void *arg)
 {
-    (void)arg;
     uint32_t k = 0;
     for (;;) {
         generar_y_enviar(k++);

@@ -169,8 +169,6 @@ static void configurar_modulo(void)
 
 static void tarea_lora_rx(void *arg)
 {
-    (void)arg;
-
     Log("\r\n=== Receptor estacion meteorologica ===\r\n");
     configurar_modulo();
 

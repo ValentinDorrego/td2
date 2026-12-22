@@ -67,7 +67,6 @@ static int armar_paquete(char *buf, int max, uint16_t seq, const mediciones_t *m
 
 static void tarea_sensores(void *arg)
 {
-    (void)arg;
     mediciones_t m;
 
     // esperar a que se configure el E22
@@ -75,23 +74,20 @@ static void tarea_sensores(void *arg)
 
     Sensores_Init();
 
-    const TickType_t periodo = pdMS_TO_TICKS(APP_PERIODO_MS);
-    for (;;) {
-        TickType_t t0 = xTaskGetTickCount();
+    const TickType_t tEspera = pdMS_TO_TICKS(APP_PERIODO_MS); //leemos cada 1 segundito
+    TickType_t ultimoTick = xTaskGetTickCount();
 
+    while(1) {
         Sensores_Leer(&m);
         Sensores_Imprimir(&m);
         xQueueOverwrite(q_mediciones, &m);
 
-        // vTaskDelayUntil no esta habilitado
-        TickType_t usado = xTaskGetTickCount() - t0;
-        vTaskDelay((usado < periodo) ? (periodo - usado) : 1);
+        vTaskDelayUntil(&ultimoTick, tEspera);
     }
 }
 
 static void tarea_lora(void *arg)
 {
-    (void)arg;
     mediciones_t m;
     char paquete[PAQUETE_MAX + 2];
     uint16_t seq = 0;
